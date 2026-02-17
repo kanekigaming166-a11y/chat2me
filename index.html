@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en" class="antialiased">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Universal AI Chat</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        gemini: {
+                            50: '#f0f4f9',
+                            100: '#e1e5ea',
+                            800: '#1e1f20',
+                            900: '#131314',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #475569;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Markdown Styles */
+        .prose p { margin-bottom: 0.75em; }
+        .prose pre { 
+            background-color: #1e1e1e; 
+            color: #d4d4d4; 
+            padding: 1rem; 
+            border-radius: 0.5rem; 
+            overflow-x: auto; 
+            margin-top: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+        .prose code { 
+            background-color: rgba(0,0,0,0.1); 
+            padding: 0.2rem 0.4rem; 
+            border-radius: 0.25rem; 
+            font-size: 0.875em;
+            font-family: monospace;
+        }
+        .dark .prose code { background-color: rgba(255,255,255,0.1); }
+        .prose ul { list-style-type: disc; padding-left: 1.5rem; margin-bottom: 0.75em; }
+        .prose ol { list-style-type: decimal; padding-left: 1.5rem; margin-bottom: 0.75em; }
+        .prose blockquote { border-left: 4px solid #e2e8f0; padding-left: 1rem; color: #64748b; font-style: italic; }
+        .dark .prose blockquote { border-color: #475569; color: #94a3b8; }
+
+        /* Loader Animation */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Mobile Height Fix */
+        .h-dvh { height: 100dvh; }
+        
+        /* Cursor Blink */
+        .cursor-blink::after {
+            content: '▋';
+            animation: blink 1s step-start infinite;
+            margin-left: 2px;
+            color: #3b82f6;
+        }
+        @keyframes blink { 50% { opacity: 0; } }
+    </style>
+</head>
+<body class="bg-gemini-50 text-slate-800 dark:bg-gemini-900 dark:text-slate-200 transition-colors duration-200 overflow-hidden">
+
+    <div id="loading" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-white dark:bg-gemini-900">
+        <div class="loader mb-4"></div>
+        <div class="text-lg font-medium text-slate-600 dark:text-slate-300">Initializing Interface...</div>
+    </div>
+
+    <div id="app" class="hidden h-dvh flex flex-col md:flex-row">
+        
+        <div id="sidebar-overlay" class="fixed inset-0 bg-black/50 z-20 hidden md:hidden" onclick="toggleSidebar()"></div>
+
+        <aside id="sidebar" class="fixed inset-y-0 left-0 z-30 w-72 bg-gemini-50 dark:bg-gemini-900 border-r border-slate-200 dark:border-slate-700 transform -translate-x-full md:translate-x-0 transition-transform duration-300 flex flex-col h-full">
+            
+            <div class="p-4 flex items-center justify-between">
+                <button onclick="createNewChat()" class="flex-1 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-sm font-medium py-3 px-4 rounded-full flex items-center transition-colors">
+                    <i class="fa-solid fa-plus mr-2"></i> New Chat
+                </button>
+                <button onclick="toggleSidebar()" class="ml-2 md:hidden text-slate-500 p-2">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto px-2 space-y-1" id="chat-list">
+                </div>
+
+            <div class="p-4 border-t border-slate-200 dark:border-slate-800">
+                <button onclick="openSettings()" class="w-full flex items-center text-sm p-2 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg transition-colors text-slate-600 dark:text-slate-400">
+                    <i class="fa-solid fa-gear mr-3"></i> Settings
+                </button>
+                <button onclick="toggleTheme()" class="w-full flex items-center text-sm p-2 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg transition-colors text-slate-600 dark:text-slate-400 mt-1">
+                    <i id="theme-icon" class="fa-solid fa-moon mr-3"></i> <span id="theme-text">Dark Mode</span>
+                </button>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col h-full relative w-full md:ml-0">
+            
+            <header class="h-14 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-gemini-900/80 backdrop-blur-md sticky top-0 z-10">
+                <div class="flex items-center">
+                    <button onclick="toggleSidebar()" class="md:hidden mr-3 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
+                        <i class="fa-solid fa-bars text-xl"></i>
+                    </button>
+                    <h1 class="font-semibold text-lg bg-gradient-to-r from-blue-500 to-purple-500 bg-clip-text text-transparent">Gemini Clone</h1>
+                    <span id="current-model-display" class="ml-3 text-xs bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded text-slate-500 hidden sm:inline-block"></span>
+                </div>
+                <div>
+                     <button onclick="openSystemPromptModal()" class="text-slate-500 hover:text-blue-500 mx-2" title="System Prompt">
+                        <i class="fa-solid fa-robot"></i>
+                    </button>
+                    <button onclick="clearCurrentChat()" class="text-slate-500 hover:text-red-500 mx-2" title="Clear Chat">
+                        <i class="fa-regular fa-trash-can"></i>
+                    </button>
+                </div>
+            </header>
+
+            <div id="chat-container" class="flex-1 overflow-y-auto p-4 space-y-6 scroll-smooth bg-white dark:bg-gemini-900 pb-24">
+                <div id="welcome-screen" class="flex flex-col items-center justify-center h-full text-center p-6 opacity-100 transition-opacity duration-300">
+                    <div class="w-16 h-16 bg-gradient-to-br from-blue-400 to-purple-500 rounded-2xl mb-6 flex items-center justify-center shadow-lg">
+                        <i class="fa-solid fa-sparkles text-white text-3xl"></i>
+                    </div>
+                    <h2 class="text-2xl font-bold mb-2">How can I help you today?</h2>
+                    <p class="text-slate-500 max-w-md">Configure your API key in settings to start using OpenRouter models.</p>
+                </div>
+                
+                <div id="messages-list" class="flex flex-col space-y-6 max-w-3xl mx-auto w-full hidden"></div>
+                
+                <div id="typing-indicator" class="hidden max-w-3xl mx-auto w-full">
+                    <div class="flex items-start">
+                        <div class="w-8 h-8 rounded-full bg-gradient-to-br from-blue-400 to-purple-500 flex items-center justify-center mr-3 mt-1 flex-shrink-0">
+                            <i class="fa-solid fa-bolt text-white text-xs"></i>
+                        </div>
+                        <div class="bg-transparent pt-2">
+                             <span class="inline-block w-2 h-2 bg-slate-400 rounded-full animate-bounce"></span>
+                             <span class="inline-block w-2 h-2 bg-slate-400 rounded-full animate-bounce delay-100 mx-1"></span>
+                             <span class="inline-block w-2 h-2 bg-slate-400 rounded-full animate-bounce delay-200"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="absolute bottom-0 left-0 right-0 bg-white dark:bg-gemini-900 border-t border-slate-200 dark:border-slate-800 p-4 pb-6 md:pb-6 z-20">
+                <div class="max-w-3xl mx-auto relative">
+                    <textarea 
+                        id="user-input" 
+                        rows="1" 
+                        placeholder="Message..." 
+                        class="w-full bg-gemini-50 dark:bg-gemini-800 border-none rounded-2xl py-3 pl-4 pr-12 resize-none focus:ring-2 focus:ring-blue-500 focus:outline-none max-h-32 text-slate-800 dark:text-slate-200"
+                        oninput="autoResize(this)"
+                        onkeydown="handleEnter(event)"></textarea>
+                    
+                    <button 
+                        id="send-btn" 
+                        onclick="sendMessage()"
+                        class="absolute right-2 bottom-2 w-8 h-8 bg-blue-500 hover:bg-blue-600 rounded-full flex items-center justify-center text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                        <i class="fa-solid fa-arrow-up text-sm"></i>
+                    </button>
+                </div>
+                <div class="text-center mt-2">
+                     <p class="text-[10px] text-slate-400">AI can make mistakes. Check important info.</p>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div id="settings-modal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl transform transition-all scale-100">
+            <h2 class="text-xl font-bold mb-4 flex items-center">
+                <i class="fa-solid fa-sliders mr-2"></i> Settings
+            </h2>
+            
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1 text-slate-600 dark:text-slate-300">OpenRouter API Key</label>
+                    <input type="password" id="api-key-input" class="w-full bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500" placeholder="sk-or-...">
+                    <p class="text-xs text-slate-500 mt-1">Key is stored locally in your browser.</p>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium mb-1 text-slate-600 dark:text-slate-300">Model ID</label>
+                    <input type="text" id="model-input" class="w-full bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500" placeholder="deepseek/deepseek-r1:free">
+                    <p class="text-xs text-slate-500 mt-1">Default: deepseek/deepseek-r1:free</p>
+                </div>
+            </div>
+
+            <div class="mt-6 flex justify-end space-x-3">
+                <button onclick="closeSettings()" class="px-4 py-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 rounded-lg transition-colors">Cancel</button>
+                <button onclick="saveSettings()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="system-modal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+            <h2 class="text-xl font-bold mb-4 flex items-center">
+                <i class="fa-solid fa-robot mr-2"></i> System Instructions
+            </h2>
+            
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1 text-slate-600 dark:text-slate-300">Global System Prompt</label>
+                    <textarea id="system-prompt-input" rows="5" class="w-full bg-slate-100 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500 resize-none" placeholder="You are a helpful assistant..."></textarea>
+                </div>
+            </div>
+
+            <div class="mt-6 flex justify-end space-x-3">
+                <button onclick="closeSystemPromptModal()" class="px-4 py-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 rounded-lg transition-colors">Cancel</button>
+                <button onclick="saveSystemPrompt()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- CONSTANTS & STATE ---
+        const DEFAULT_MODEL = 'deepseek/deepseek-r1:free';
+        const DEFAULT_SYSTEM = 'You are a helpful AI assistant.';
+        const STORAGE_KEY = 'gemini_clone_v1';
+
+        let state = {
+            apiKey: '',
+            model: DEFAULT_MODEL,
+            systemPrompt: DEFAULT_SYSTEM,
+            theme: 'light',
+            currentChatId: null,
+            chats: []
+        };
+
+        let isGenerating = false;
+        let abortController = null;
+
+        // --- INITIALIZATION ---
+        document.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            applyTheme();
+            initMarked();
+            
+            // Initial render
+            renderChatList();
+            if (state.chats.length > 0) {
+                // If we have chats but no current ID, select first
+                if (!state.currentChatId) {
+                    loadChat(state.chats[0].id);
+                } else {
+                    loadChat(state.currentChatId);
+                }
+            } else {
+                createNewChat(false); // Create initial chat without switching focus logic issues
+            }
+
+            // Remove loader
+            setTimeout(() => {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('app').classList.remove('hidden');
+                autoResize(document.getElementById('user-input'));
+            }, 500);
+        });
+
+        // --- STORAGE & STATE MANAGEMENT ---
+        function loadState() {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (stored) {
+                const parsed = JSON.parse(stored);
+                state = { ...state, ...parsed };
+                
+                // Restore logic checks
+                if (!state.chats) state.chats = [];
+                if (!state.model) state.model = DEFAULT_MODEL;
+                if (!state.systemPrompt) state.systemPrompt = DEFAULT_SYSTEM;
+            }
+        }
+
+        function saveState() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        }
+
+        // --- THEME ---
+        function applyTheme() {
+            const html = document.documentElement;
+            const icon = document.getElementById('theme-icon');
+            const text = document.getElementById('theme-text');
+
+            if (state.theme === 'dark') {
+                html.classList.add('dark');
+                icon.classList.remove('fa-moon');
+                icon.classList.add('fa-sun');
+                text.textContent = 'Light Mode';
+            } else {
+                html.classList.remove('dark');
+                icon.classList.remove('fa-sun');
+                icon.classList.add('fa-moon');
+                text.textContent = 'Dark Mode';
+            }
+        }
+
+        function toggleTheme() {
+            state.theme = state.theme === 'dark' ? 'light' : 'dark';
+            saveState();
+            applyTheme();
+        }
+
+        // --- MARKDOWN CONFIG ---
+        function initMarked() {
+            marked.setOptions({
+                highlight: function(code, lang) {
+                    return code; // Syntax highlighting would require Prism/Highlight.js, keep simple for no-build
+                },
+                breaks: true, // Github flavored line breaks
+                gfm: true
+            });
+        }
+
+        // --- CHAT LOGIC ---
+        function createNewChat(shouldRender = true) {
+            const newChat = {
+                id: Date.now().toString(),
+                title: 'New Chat',
+                messages: [],
+                timestamp: Date.now()
+            };
+            state.chats.unshift(newChat);
+            state.currentChatId = newChat.id;
+            saveState();
+            
+            if (shouldRender) {
+                renderChatList();
+                renderMessages();
+                
+                // If mobile sidebar is open, close it
+                if (!document.getElementById('sidebar').classList.contains('-translate-x-full')) {
+                    toggleSidebar();
+                }
+            }
+        }
+
+        function getActiveChat() {
+            return state.chats.find(c => c.id === state.currentChatId);
+        }
+
+        function loadChat(chatId) {
+            state.currentChatId = chatId;
+            saveState();
+            renderChatList();
+            renderMessages();
+            
+            // If on mobile, close sidebar
+            if (window.innerWidth < 768) {
+               document.getElementById('sidebar').classList.add('-translate-x-full');
+               document.getElementById('sidebar-overlay').classList.add('hidden');
+            }
+        }
+
+        function deleteChat(e, chatId) {
+            e.stopPropagation();
+            if (!confirm('Delete this chat?')) return;
+
+            state.chats = state.chats.filter(c => c.id !== chatId);
+            
+            if (state.chats.length === 0) {
+                createNewChat();
+            } else if (state.currentChatId === chatId) {
+                state.currentChatId = state.chats[0].id;
+            }
+            
+            saveState();
+            renderChatList();
+            renderMessages();
+        }
+
+        function renameChat(e, chatId) {
+            e.stopPropagation();
+            const chat = state.chats.find(c => c.id === chatId);
+            const newName = prompt('Enter chat name:', chat.title);
+            if (newName) {
+                chat.title = newName;
+                saveState();
+                renderChatList();
+            }
+        }
+
+        function clearCurrentChat() {
+            const chat = getActiveChat();
+            if(!chat) return;
+            if(chat.messages.length > 0) {
+                if(confirm("Clear conversation history?")) {
+                    chat.messages = [];
+                    saveState();
+                    renderMessages();
+                }
+            }
+        }
+
+        // --- RENDERING ---
+        function renderChatList() {
+            const container = document.getElementById('chat-list');
+            container.innerHTML = '';
+
+            state.chats.forEach(chat => {
+                const isActive = chat.id === state.currentChatId;
+                const div = document.createElement('div');
+                div.className = `group flex items-center justify-between p-3 rounded-lg cursor-pointer transition-colors text-sm ${
+                    isActive 
+                    ? 'bg-blue-
